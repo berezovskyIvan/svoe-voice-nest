@@ -47,10 +47,6 @@ export async function seedDemoData(
     .returning('id')
     .execute();
 
-  if ((insert.raw as unknown[]).length === 0 && mode === DEMO_MODE.seed) {
-    return;
-  }
-
   await store.findAccount(true);
 
   if (mode !== DEMO_MODE.seed) {
@@ -74,11 +70,22 @@ export async function seedDemoData(
     await insertDemoSpending(manager);
   }
 
-  await insertDemoHistory(manager);
+  if (mode !== DEMO_MODE.seed || (insert.raw as unknown[]).length > 0) {
+    await insertDemoHistory(manager);
+  }
 }
 
 async function insertDemoSpending(manager: EntityManager): Promise<void> {
-  const { start } = monthBounds(new Date());
+  const { end, start } = monthBounds(new Date());
+  const alreadySeeded = await manager
+    .createQueryBuilder()
+    .from('transactions', 'transactions')
+    .where('date >= :start AND date < :end', { end, start })
+    .getExists();
+  if (alreadySeeded) {
+    return;
+  }
+
   await manager
     .createQueryBuilder()
     .insert()

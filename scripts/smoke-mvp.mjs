@@ -153,7 +153,12 @@ async function scenarios() {
     text: 'Куда я тратила больше всего в этом месяце?',
   });
   assert.equal(analytics.intent, 'analytics');
-  assert.equal(analytics.payload.totalSpent, 87_500);
+  assert.equal(analytics.payload.totalSpent, 87_500 + first.totalPrice);
+  assert.equal(
+    analytics.payload.categories.find(({ code }) => code === 'farmer-products')
+      ?.amount,
+    first.totalPrice,
+  );
   assert.equal(analytics.payload.depositOffer.rate, 14);
   assert.equal(analytics.payload.depositOffer.accountBalance, first.newBalance);
   assert.equal(
@@ -180,7 +185,7 @@ async function scenarios() {
     ['deposit', 'analytics', 'order'],
   );
   console.log(
-    'Text: order → 497 ₽; analytics → 87,500 ₽; deposit → 56,000 ₽ interest; balance → 999,503 ₽.',
+    'Text: order → 497 ₽; analytics → 87,997 ₽; deposit → 56,000 ₽ interest; balance → 999,503 ₽.',
   );
 }
 

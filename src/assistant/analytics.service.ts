@@ -8,6 +8,7 @@ import { HISTORY_TYPE } from '../shared/history-types.js';
 
 const categoryNames: Record<string, string> = {
   cafes: 'Кафе и рестораны',
+  'farmer-products': 'Фермерские продукты',
   groceries: 'Супермаркеты',
   transport: 'Транспорт',
   marketplaces: 'Маркетплейсы',

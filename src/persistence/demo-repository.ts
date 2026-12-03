@@ -1,7 +1,10 @@
 import type { EntityManager } from 'typeorm';
 import { normalize } from '../shared/catalog.js';
 import { ERROR_CODE, reject } from '../shared/errors.js';
-import type { ConfirmationType } from '../shared/history-types.js';
+import {
+  HISTORY_TYPE,
+  type ConfirmationType,
+} from '../shared/history-types.js';
 import type { Product } from '../shared/interfaces/index.js';
 import { DEMO_ACCOUNT_ID } from '../shared/rules.js';
 import type { HistoryEntry } from './interfaces/index.js';
@@ -101,16 +104,21 @@ export class DemoRepository {
     start: Date,
     end: Date,
   ): Promise<{ amount: number; code: string }[]> {
-    return this.manager
-      .createQueryBuilder()
-      .select('category', 'code')
-      .addSelect('CAST(SUM(amount) AS double precision)', 'amount')
-      .from('transactions', 'transactions')
-      .where('date >= :start AND date < :end', { end, start })
-      .groupBy('category')
-      .orderBy('SUM(amount)', 'DESC')
-      .addOrderBy('category')
-      .getRawMany<{ amount: number; code: string }>();
+    return this.manager.query<{ amount: number; code: string }[]>(
+      `SELECT category AS code, CAST(SUM(amount) AS double precision) AS amount
+       FROM (
+         SELECT category, amount
+         FROM transactions
+         WHERE date >= $1 AND date < $2
+         UNION ALL
+         SELECT 'farmer-products', amount
+         FROM assistant_history
+         WHERE type = $3 AND "createdAt" >= $1 AND "createdAt" < $2 AND amount > 0
+       ) AS spending
+       GROUP BY category
+       ORDER BY SUM(amount) DESC, category`,
+      [start, end, HISTORY_TYPE.order],
+    );
   }
 
   async insertHistory(entry: {

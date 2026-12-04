@@ -1,16 +1,13 @@
 import type { EntityManager } from 'typeorm';
-import { normalize, type Product } from '../shared/catalog.js';
-import { reject } from '../shared/errors.js';
+import { normalize } from '../shared/catalog.js';
+import { ERROR_CODE, reject } from '../shared/errors.js';
+import {
+  HISTORY_TYPE,
+  type ConfirmationType,
+} from '../shared/history-types.js';
+import type { Product } from '../shared/interfaces/index.js';
 import { DEMO_ACCOUNT_ID } from '../shared/rules.js';
-
-export interface HistoryEntry {
-  amount: number | null;
-  createdAt: Date;
-  id: number;
-  subtitle: string;
-  title: string;
-  type: 'order' | 'analytics' | 'deposit' | 'demo';
-}
+import type { HistoryEntry } from './interfaces/index.js';
 
 export class DemoRepository {
   constructor(private readonly manager: EntityManager) {}
@@ -22,17 +19,28 @@ export class DemoRepository {
       .addSelect('account."userName"', 'name')
       .from('accounts', 'account')
       .where('id = :id', { id: DEMO_ACCOUNT_ID });
-    if (lock) query.setLock('pessimistic_write');
+
+    if (lock) {
+      query.setLock('pessimistic_write');
+    }
+
     const account = await query.getRawOne<{ balance: number; name: string }>();
-    if (!account)
-      return reject(503, 'DATABASE_UNAVAILABLE', 'Демо-счёт недоступен');
+
+    if (!account) {
+      return reject(
+        503,
+        ERROR_CODE.DATABASE_UNAVAILABLE,
+        'Демо-счёт недоступен',
+      );
+    }
+
     return account;
   }
 
   findConfirmation<T>(input: {
     key: string;
     request: object;
-    type: 'order' | 'deposit';
+    type: ConfirmationType;
   }): Promise<{ matches: boolean; response: T } | undefined> {
     return this.manager
       .createQueryBuilder()
@@ -69,8 +77,11 @@ export class DemoRepository {
       ])
       .from('products', 'product')
       .orderBy('id');
-    if (ids)
+
+    if (ids) {
       query.where('id IN (:...ids)', { ids }).setLock('pessimistic_read');
+    }
+
     if (keywords.length) {
       const terms = keywords.map(normalize);
       const patterns = terms.map(
@@ -85,6 +96,7 @@ export class DemoRepository {
         { patterns, terms },
       );
     }
+
     return query.getRawMany<Product>();
   }
 
@@ -92,16 +104,21 @@ export class DemoRepository {
     start: Date,
     end: Date,
   ): Promise<{ amount: number; code: string }[]> {
-    return this.manager
-      .createQueryBuilder()
-      .select('category', 'code')
-      .addSelect('CAST(SUM(amount) AS double precision)', 'amount')
-      .from('transactions', 'transactions')
-      .where('date >= :start AND date < :end', { end, start })
-      .groupBy('category')
-      .orderBy('SUM(amount)', 'DESC')
-      .addOrderBy('category')
-      .getRawMany<{ amount: number; code: string }>();
+    return this.manager.query<{ amount: number; code: string }[]>(
+      `SELECT category AS code, CAST(SUM(amount) AS double precision) AS amount
+       FROM (
+         SELECT category, amount
+         FROM transactions
+         WHERE date >= $1 AND date < $2
+         UNION ALL
+         SELECT 'farmer-products', amount
+         FROM assistant_history
+         WHERE type = $3 AND "createdAt" >= $1 AND "createdAt" < $2 AND amount > 0
+       ) AS spending
+       GROUP BY category
+       ORDER BY SUM(amount) DESC, category`,
+      [start, end, HISTORY_TYPE.order],
+    );
   }
 
   async insertHistory(entry: {
@@ -121,6 +138,7 @@ export class DemoRepository {
       .returning('id')
       .execute();
     const [row] = raw as { id: number }[];
+
     return row.id;
   }
 
